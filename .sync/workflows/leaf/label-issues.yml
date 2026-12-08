@@ -1,7 +1,7 @@
 # @file label-issues.yml
 #
-# This workflow automatically applies labels to GitHub issues and pull requests based on the
-# file paths in a pull request or content in the body of an issue or pull request.
+# This workflow records the PR number without access to secrets.
+# The "Apply Issue and PR Labels Post" workflow applies labels using the metadata artifact.
 #
 # NOTE: This file is automatically synchronized from Patina DevOps. Update the original file there
 #       instead of the file in this repo.
@@ -14,31 +14,36 @@
 # SPDX-License-Identifier: Apache-2.0
 ##
 
-{%- import '../../Version.njk' as sync_version -%}
-{%- raw -%}
-
 name: Apply Issue and PR Labels
 
 on:
-  issues:
-    types:
-      - edited
-      - opened
-  pull_request_target:
+  pull_request:
     types:
       - edited
       - opened
       - reopened
       - synchronize
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  apply:
+  collect:
+    name: Collect PR Metadata
+    runs-on: ubuntu-latest
 
-    permissions:
-      issues: write
-      contents: read
-      pull-requests: write
+    steps:
+      - name: Create PR Metadata
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir metadata
+          printf '{"pr_number": %s}\n' "${PR_NUMBER}" > metadata/pr-metadata.json
 
-    uses: OpenDevicePartnership/patina-devops/.github/workflows/Labeler.yml@{% endraw %}{{ sync_version.patina_devops_sha }} # {{ sync_version.patina_devops }}
-    secrets: inherit
+      - name: Upload PR Metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-labeler-metadata
+          path: metadata/pr-metadata.json
+          overwrite: true
+          retention-days: 5

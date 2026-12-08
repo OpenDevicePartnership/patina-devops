@@ -1,0 +1,85 @@
+# Posts formatting comments from the default branch after the Pull Request Formatting workflow completes.
+#
+# The current PR head and title are checked through the GitHub API.
+#
+# Copyright (c) Microsoft Corporation.
+# SPDX-License-Identifier: Apache-2.0
+##
+
+name: Pull Request Formatting Comments
+
+on:
+  workflow_call:
+    inputs:
+      head-sha:
+        description: "Head SHA of the pull request that triggered the metadata run"
+        required: true
+        type: string
+      triggering-run-id:
+        description: "ID of the pull_request run that uploaded pr-formatting-metadata"
+        required: true
+        type: number
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  post_comments:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate Token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PATINA_AUTOMATION_APPLICATION_ID }}
+          private-key: ${{ secrets.PATINA_AUTOMATION_APPLICATION_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Download PR Metadata from Triggering Run
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-formatting-metadata
+          path: metadata
+          github-token: ${{ steps.app-token.outputs.token }}
+          run-id: ${{ inputs.triggering-run-id }}
+          repository: ${{ github.repository }}
+
+      - name: Post Formatting Comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('metadata/pr-metadata.json')) {
+              core.notice('PR metadata artifact not found. Skipping.');
+              return;
+            }
+            const { pr_number: number } = JSON.parse(fs.readFileSync('metadata/pr-metadata.json', 'utf8'));
+            if (!Number.isSafeInteger(number) || number <= 0) {
+              core.setFailed('PR metadata does not contain a valid PR number.');
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (pr.state !== 'open' || pr.head.sha !== process.env.HEAD_SHA) {
+              core.notice(`PR #${number} is closed or its head no longer matches the triggering run. Skipping.`);
+              return;
+            }
+            if (pr.title !== 'Repo File Sync: synced file(s) with OpenDevicePartnership/patina-devops') {
+              core.info('PR title no longer violates the formatting rule. Skipping.');
+              return;
+            }
+            const marker = '<!-- pr-val-sync-title -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: number
+            });
+            if (!comments.some(comment => comment.body?.includes(marker))) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: number,
+                body: `${marker}⚠️ Please add a meaningful PR title (update the default file sync title).`
+              });
+            }
