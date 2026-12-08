@@ -2,6 +2,11 @@
 # based on regular expression matches against the content in the issue
 # or pull request or file path pattern matches.
 #
+# It is called using a workflow_run trigger after the unprivileged pull_request
+# workflow runs and uploads metadata. The PR number is read from the uploaded
+# artifact. The PR data to determine the appropriate labels to apply is read from
+# the GitHub API using the PR number.
+#
 # The labels are declaratively defined in the following configuration files:
 #   - File Path Patterns: .sync/workflows/config/label-issues/file-paths.yml
 #   - Regular Expressions for Pull Requests: .sync/workflows/config/label-issues/regex-pull-requests.yml
@@ -26,50 +31,114 @@ name: Apply Labels Based on Message Content
 
 on:
   workflow_call:
+    inputs:
+      head-sha:
+        description: "Head SHA of the pull request that triggered the metadata run"
+        required: false
+        type: string
+        default: ''
+      triggering-run-id:
+        description: "ID of the pull_request run that uploaded pr-labeler-metadata"
+        required: false
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   sync:
     name: Label Based on Messages
     runs-on: ubuntu-latest
 
-    permissions:
-      issues: write
-      contents: read
-      pull-requests: write
-
     steps:
+      - name: Generate Token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PATINA_AUTOMATION_APPLICATION_ID }}
+          private-key: ${{ secrets.PATINA_AUTOMATION_APPLICATION_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Download PR Metadata from Triggering Run
+        if: github.event_name == 'workflow_run'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-labeler-metadata
+          path: metadata
+          github-token: ${{ steps.app-token.outputs.token }}
+          run-id: ${{ inputs.triggering-run-id }}
+          repository: ${{ github.repository }}
+
+      - name: Resolve Target PR
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('fs');
+            let number;
+            if (context.eventName === 'workflow_run') {
+              if (!fs.existsSync('metadata/pr-metadata.json')) {
+                core.notice('PR metadata artifact not found. Skipping.');
+                return;
+              }
+              number = JSON.parse(fs.readFileSync('metadata/pr-metadata.json', 'utf8')).pr_number;
+            } else if (context.payload.pull_request) {
+              number = context.payload.pull_request.number;
+            } else {
+              core.info('No pull_request payload; skipping PR labeling.');
+              return;
+            }
+            if (!Number.isSafeInteger(number) || number <= 0) {
+              core.setFailed('PR metadata does not contain a valid PR number.');
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (pr.state !== 'open') {
+              core.notice(`PR #${number} is ${pr.state}. Skipping.`);
+              return;
+            }
+            if (context.eventName === 'workflow_run' && pr.head.sha !== process.env.HEAD_SHA) {
+              core.notice(`PR #${number} head no longer matches the triggering run. Skipping.`);
+              return;
+            }
+            core.setOutput('number', number);
+            core.setOutput('author', pr.user.login);
+
       - name: Apply Labels Based on PR File Paths
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           configuration-path: .github/workflows/label-issues/file-paths.yml
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          repo-token: ${{ steps.app-token.outputs.token }}
+          pr-number: ${{ steps.target.outputs.number }}
           sync-labels: true
-        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+        if: steps.target.outputs.number != ''
 
       - name: Apply Labels Based on PR Messages
         uses: github/issue-labeler@ccca1e16fcb66762200e616fc29b57b940c1cb67 # v3.5
         with:
           configuration-path: .github/workflows/label-issues/regex-pull-requests.yml
           enable-versioned-regex: 0
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+          repo-token: ${{ steps.app-token.outputs.token }}
+          issue-number: ${{ steps.target.outputs.number }}
+        if: steps.target.outputs.number != ''
 
       - name: Label patina-automation[bot] PRs
+        if: steps.target.outputs.number != '' && steps.target.outputs.author == 'patina-automation[bot]'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ steps.target.outputs.number }}
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
-            if (!context.payload.pull_request) {
-              core.info('No pull_request payload; skipping patina-automation[bot] labeling');
-              return;
-            }
-            const pr_author = context.payload.pull_request.user.login;
-            if (pr_author === 'patina-automation[bot]') {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                labels: ['type:patina-bot']
-              });
-              core.info('Applied label "type:patina-bot" for patina-automation[bot]');
-            }
+            await github.rest.issues.addLabels({
+              ...context.repo,
+              issue_number: Number(process.env.PR_NUMBER),
+              labels: ['type:patina-bot']
+            });
+            core.info('Applied label "type:patina-bot" for patina-automation[bot]');
