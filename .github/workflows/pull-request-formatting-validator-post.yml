@@ -9,7 +9,6 @@
 # Copyright (c) Microsoft Corporation.
 # SPDX-License-Identifier: Apache-2.0
 ##
-
 name: Validate Pull Request Formatting Post
 
 on:
@@ -27,8 +26,9 @@ jobs:
     if: |
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'failure'
-    uses: ./.github/workflows/PullRequestFormattingValidatorPost.yml
+    uses: OpenDevicePartnership/patina-devops/.github/workflows/PullRequestFormattingValidatorPost.yml@582514461ffdc9346fbd1e606dc8f03b09d44946 # v0.3.17
     with:
       head-sha: ${{ github.event.workflow_run.head_sha }}
       triggering-run-id: ${{ github.event.workflow_run.id }}
     secrets: inherit
+
