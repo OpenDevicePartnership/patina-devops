@@ -704,7 +704,6 @@ group:
         tag_prefix: 'v'
     repos: |
       OpenDevicePartnership/patina-apps
-      OpenDevicePartnership/patina-components
       OpenDevicePartnership/patina-devops
       OpenDevicePartnership/patina-dxe-core-qemu
       OpenDevicePartnership/patina-edk2
@@ -722,7 +721,6 @@ group:
     repos: |
       OpenDevicePartnership/patina
       OpenDevicePartnership/patina-apps
-      OpenDevicePartnership/patina-components
       OpenDevicePartnership/patina-devops
       OpenDevicePartnership/patina-dxe-core-qemu
       OpenDevicePartnership/patina-edk2
