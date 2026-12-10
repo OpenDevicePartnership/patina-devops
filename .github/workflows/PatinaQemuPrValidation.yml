@@ -13,6 +13,9 @@
 #
 # Exactly one of either patina-ref or dxe-core-qemu-ref must be provided.
 #
+# Merge groups use their head SHA as the ref and head-sha, their base SHA as
+# base-ref, and omit pr-number (or set it to zero) to disable PR comments.
+#
 # In addition to booting to the EFI Shell, the DXE core is patched into
 # the pre-compiled patina-qemu release firmware to:
 #
@@ -41,19 +44,20 @@ on:
         type: string
         default: ''
       head-sha:
-        description: "PR head commit SHA for commit status updates. When empty, no commit status is created."
+        description: "PR or merge-group head SHA for commit status updates. When empty, no commit status is created."
         required: false
         type: string
         default: ''
       base-ref:
-        description: "Target branch to checkout in the PR repository. Enables EFI size comparison in either mode."
+        description: "Target branch or merge-group base SHA to checkout. Enables EFI size comparison in either mode."
         required: false
         type: string
         default: ''
       pr-number:
-        description: "Pull request number in the caller repository"
-        required: true
+        description: "Pull request number in the caller repository. Zero disables PR comments (for merge groups)."
+        required: false
         type: number
+        default: 0
       run-os-boot:
         description: "Boot Ubuntu and the Windows Validation OS from an SSD on each platform and build target"
         required: false
@@ -83,6 +87,7 @@ jobs:
           owner: ${{ github.repository_owner }}
 
       - name: Update PR Comment to In-Progress
+        if: inputs.pr-number > 0
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}

@@ -1,5 +1,6 @@
 # A reusable workflow that processes metadata from Patina QEMU PR Validation
-# and posts PR comments using the Patina GitHub app token.
+# and posts PR comments using the Patina GitHub app token. Merge-group results
+# are only written to the job summary, with status reported on the queue SHA.
 #
 # Copyright (c) Microsoft Corporation.
 # SPDX-License-Identifier: Apache-2.0
@@ -15,7 +16,7 @@ on:
         type: string
         default: ''
       head-sha:
-        description: "PR head commit SHA for commit status fallback when metadata is unavailable."
+        description: "Validation target SHA for status fallback. Do not pass a workflow_run default-branch SHA."
         required: false
         type: string
         default: ''
@@ -58,6 +59,31 @@ jobs:
         run: |
           echo "::notice::PR metadata artifact not found for run ${{ inputs.triggering-run-id }}. Skipping post-processing."
           echo "This is expected when the triggering workflow was skipped or did not produce metadata."
+
+      - name: Download Merge Group Target
+        if: steps.download-metadata.outcome != 'success'
+        id: download-target
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: patina-merge-group
+          path: target
+          github-token: ${{ steps.app-token.outputs.token }}
+          run-id: ${{ inputs.triggering-run-id }}
+          repository: ${{ github.repository }}
+
+      - name: Resolve Merge Group Status Target
+        if: steps.download-target.outcome == 'success'
+        id: target
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const target = JSON.parse(fs.readFileSync('target/merge-group.json', 'utf8'));
+            if (!/^[a-f0-9]{40}$/.test(target.head_sha)) {
+              throw new Error('Invalid merge group status target.');
+            }
+            core.setOutput('head_sha', target.head_sha);
 
       - name: Parse PR Metadata
         if: steps.download-metadata.outcome == 'success'
@@ -816,18 +842,26 @@ jobs:
             const metadata = JSON.parse(fs.readFileSync('metadata/pr-metadata.json', 'utf8'));
             const issue_number = metadata.pr_number;
             const runId = Number(process.env.TRIGGERING_RUN_ID);
-            if (!Number.isSafeInteger(issue_number) || issue_number <= 0) {
-              throw new Error('Invalid PR number in QEMU metadata.');
-            }
             const { data: run } = await github.rest.actions.getWorkflowRun({
               ...context.repo, run_id: runId,
             });
-            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue_number });
-            const targetRef = metadata.size_comparison?.base_ref;
             if (run.status !== 'completed' ||
                 (metadata.run_id !== undefined && metadata.run_id !== runId) ||
-                (metadata.run_attempt !== undefined && metadata.run_attempt !== run.run_attempt) ||
-                (metadata.head_sha && metadata.head_sha !== pr.head.sha) ||
+                (metadata.run_attempt !== undefined && metadata.run_attempt !== run.run_attempt)) {
+              core.notice('Ignoring obsolete QEMU validation results.');
+              core.setOutput('obsolete', 'true');
+              return;
+            }
+            if (issue_number === 0) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, fs.readFileSync('qemu-comment.md', 'utf8'));
+              return;
+            }
+            if (!Number.isSafeInteger(issue_number) || issue_number <= 0) {
+              throw new Error('Invalid PR number in QEMU metadata.');
+            }
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue_number });
+            const targetRef = metadata.size_comparison?.base_ref;
+            if ((metadata.head_sha && metadata.head_sha !== pr.head.sha) ||
                 (metadata.size_comparison?.enabled && metadata.size_comparison.source_sha &&
                   metadata.size_comparison.source_sha !== pr.head.sha) ||
                 (!metadata.skipped && pr.state !== 'open') ||
@@ -864,7 +898,8 @@ jobs:
           github-token: ${{ steps.app-token.outputs.token }}
           script: |
             // Prefer head_sha from metadata, but fall back to the workflow input.
-            const headSha = '${{ steps.metadata.outputs.head_sha }}' || '${{ inputs.head-sha }}';
+            const headSha = '${{ steps.metadata.outputs.head_sha }}' ||
+              '${{ steps.target.outputs.head_sha }}' || '${{ inputs.head-sha }}';
             if (!headSha) {
               core.notice('No head SHA available — skipping commit status update.');
               return;
@@ -878,17 +913,17 @@ jobs:
             let state;
             let description;
 
-            if (!metadataAvailable) {
+            if (conclusion === 'cancelled') {
+              state = 'error';
+              description = 'QEMU validation was cancelled';
+            } else if (conclusion === 'failure' || '${{ job.status }}' === 'failure') {
+              state = 'failure';
+              description = 'QEMU validation failed';
+            } else if (!metadataAvailable) {
               // No metadata — use the workflow conclusion directly.
               if (conclusion === 'skipped') {
                 state = 'success';
                 description = 'QEMU validation was skipped';
-              } else if (conclusion === 'cancelled') {
-                state = 'error';
-                description = 'QEMU validation was cancelled';
-              } else if (conclusion === 'failure') {
-                state = 'failure';
-                description = 'QEMU validation failed';
               } else {
                 state = 'error';
                 description = 'QEMU validation ended without results';
