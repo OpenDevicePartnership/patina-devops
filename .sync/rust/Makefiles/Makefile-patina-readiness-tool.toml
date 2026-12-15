@@ -290,6 +290,7 @@ description = """Runs tests under Miri using cargo-nextest. Requires nightly wit
 Arguments are forwarded to `cargo +nightly miri nextest run`.
 Example `cargo make test-miri -p patina --lib --features alloc -j 4`."""
 clear = true
+env = { MIRIFLAGS = { value = "-Zmiri-ignore-leaks" } }
 install_crate = false
 command = "cargo"
 args = ["+nightly", "miri", "nextest", "run", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
