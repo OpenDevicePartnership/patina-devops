@@ -175,6 +175,15 @@ condition = { env_set = ["CI"] }
 command = "cargo"
 args = ["nextest", "run", "--features", "ci_features", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
 
+[tasks.test-miri]
+description = """Runs tests under Miri using cargo-nextest. Requires nightly with the miri and rust-src component.
+Arguments are forwarded to `cargo +nightly miri nextest run`.
+Example `cargo make test-miri -p patina --lib --features alloc -j 4`."""
+clear = true
+install_crate = false
+command = "cargo"
+args = ["+nightly", "miri", "nextest", "run", "@@split(CARGO_MAKE_TASK_ARGS,;)"]
+
 [tasks.cov-workspace-flag]
 description = """Sets `COV_WORKSPACE` to `--workspace` only when no arguments were given on the
 command line. `--workspace` overrides `-p`, so it is dropped whenever any argument is given
