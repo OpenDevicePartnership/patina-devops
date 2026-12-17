@@ -135,8 +135,8 @@ group:
 
 # Markdown Linting - Markdownlint Configuration
   - files:
-    - source: .sync/markdownlint/.markdownlint.yaml
-      dest: .markdownlint.yaml
+    - source: .sync/markdownlint/.markdownlint-cli2.yaml
+      dest: .markdownlint-cli2.yaml
     repos: |
       OpenDevicePartnership/patina
       OpenDevicePartnership/patina-apps
