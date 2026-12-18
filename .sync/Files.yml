@@ -130,27 +130,6 @@ group:
       OpenDevicePartnership/patina-readiness-tool
 
 ###############################################################################
-# Configuration - Markdown Linting
-###############################################################################
-
-# Markdown Linting - Markdownlint Configuration
-  - files:
-    - source: .sync/markdownlint/.markdownlint-cli2.yaml
-      dest: .markdownlint-cli2.yaml
-    repos: |
-      OpenDevicePartnership/patina
-      OpenDevicePartnership/patina-apps
-      OpenDevicePartnership/patina-components
-      OpenDevicePartnership/patina-devops
-      OpenDevicePartnership/patina-dxe-core-qemu
-      OpenDevicePartnership/patina-edk2
-      OpenDevicePartnership/patina-fw-patcher
-      OpenDevicePartnership/patina-mtrr
-      OpenDevicePartnership/patina-paging
-      OpenDevicePartnership/patina-qemu
-      OpenDevicePartnership/patina-readiness-tool
-
-###############################################################################
 # Configuration - Rust
 ###############################################################################
 
