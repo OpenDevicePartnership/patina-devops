@@ -37,9 +37,9 @@ Once this PR is approved and merged, it will kick off another workflow automatic
 with the new version. At this point, the release is complete and viewable on GitHub and the crates are published to
 crates.io.
 
-If changes need to be made while the version update PR is active, that PR should be closed and regenerated through
-the workflow after any other PRs are merged. This ensures that the crate versions updated to match what the GitHub
-release will be.
+If another PR merges while the version update PR is open, the updater refreshes the existing PR after
+`Update Release Draft` completes. Each new commit triggers CI automatically. Wait for checks on the latest
+commit before merging.
 
 ### [patina-paging](https://github.com/OpenDevicePartnership/patina-paging)
 
@@ -51,9 +51,9 @@ Once this PR is approved and merged, it will kick off another workflow automatic
 with the new version. At this point, the release is complete and viewable on GitHub and the crates are published to
 crates.io.
 
-If changes need to be made while the version update PR is active, that PR should be closed and regenerated through
-the workflow after any other PRs are merged. This ensures that the crate versions updated to match what the GitHub
-release will be.
+If another PR merges while the version update PR is open, the updater refreshes the existing PR after
+`Update Release Draft` completes. Each new commit triggers CI automatically. Wait for checks on the latest
+commit before merging.
 
 ### [patina-mtrr](https://github.com/OpenDevicePartnership/patina-mtrr)
 
@@ -65,9 +65,9 @@ Once this PR is approved and merged, it will kick off another workflow automatic
 with the new version. At this point, the release is complete and viewable on GitHub and the crates are published to
 crates.io.
 
-If changes need to be made while the version update PR is active, that PR should be closed and regenerated through
-the workflow after any other PRs are merged. This ensures that the crate versions updated to match what the GitHub
-release will be.
+If another PR merges while the version update PR is open, the updater refreshes the existing PR after
+`Update Release Draft` completes. Each new commit triggers CI automatically. Wait for checks on the latest
+commit before merging.
 
 ### [patina-dxe-core-qemu](https://github.com/OpenDevicePartnership/patina-dxe-core-qemu)
 
