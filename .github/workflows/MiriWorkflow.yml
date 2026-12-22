@@ -22,9 +22,9 @@ on:
         type: string
         default: '-Zmiri-ignore-leaks'
       create-issue:
-        description: 'Create or update an issue for this crate.'
+        description: 'Create or update an issue for this package.'
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: Download Rust Tools
-        uses: OpenDevicePartnership/patina-devops/.github/actions/rust-tool-cache@37902f7991125091a91ca4054395d2d65576a7f5 # v0.3.16
+        uses: OpenDevicePartnership/patina-devops/.github/actions/rust-tool-cache@main
 
       - name: Run Miri Tests
         timeout-minutes: 300
@@ -130,7 +130,7 @@ jobs:
           Path("issue_description.md").write_text(body, encoding="utf-8")
           PY
 
-          issue_title="Nightly Miri failed: $PACKAGE"
+          issue_title="Nightly Miri failed: $PACKAGE $TEST_ARGS"
           existing_issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
             --search "\"$issue_title\" in:title" --limit 100 --json number,title \
             | jq -r --arg title "$issue_title" 'map(select(.title == $title)) | .[0].number // empty')
