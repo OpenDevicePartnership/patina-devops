@@ -1,0 +1,150 @@
+# A reusable workflow that runs Miri tests for a package and creates or updates its failure issue.
+#
+# Copyright (c) Microsoft Corporation.
+# SPDX-License-Identifier: Apache-2.0
+#
+name: Miri Tests
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: 'Cargo package to test.'
+        required: true
+        type: string
+      test-args:
+        description: 'Additional test arguments.'
+        required: true
+        type: string
+      miri-flags:
+        description: 'Miri flags for this package.'
+        required: false
+        type: string
+        default: '-Zmiri-ignore-leaks'
+      create-issue:
+        description: 'Create or update an issue for this package.'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  miri:
+    name: Miri (${{ inputs.package }})
+    runs-on: ubuntu-latest
+    env:
+      PACKAGE: ${{ inputs.package }}
+      TEST_ARGS: ${{ inputs.test-args }}
+      MIRI_PROFILE: default-miri
+      MIRIFLAGS: ${{ inputs.miri-flags }}
+      JUNIT_REPORT: target/nextest/default-miri/junit.xml
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Rust Tools
+        uses: OpenDevicePartnership/patina-devops/.github/actions/rust-tool-cache@main
+
+      - name: Run Miri Tests
+        timeout-minutes: 300
+        shell: bash
+        run: |
+          cargo make test-miri -p "$PACKAGE" ${{ inputs.test-args }} --profile "$MIRI_PROFILE" 2>&1 | tee miri.log
+
+      - name: Report Failure Issue
+        if: ${{ failure() && inputs.create-issue }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          import os
+          from pathlib import Path
+          import shlex
+          import xml.etree.ElementTree as ET  # cspell:ignore etree
+
+          package = os.environ["PACKAGE"]
+          command = (
+              f"cargo make test-miri -p {shlex.quote(package)} {os.environ['TEST_ARGS']} "
+              f"--profile {shlex.quote(os.environ['MIRI_PROFILE'])}"
+          )
+          server = os.environ["GITHUB_SERVER_URL"]
+          repository = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+          run_url = f"{server}/{repository}/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{attempt}"
+          report = Path(os.environ["JUNIT_REPORT"])
+          failed = []
+          failed_count = "Unknown"
+          note = ""
+          if report.is_file():
+              try:
+                  results = ET.parse(report)
+              except ET.ParseError:
+                  note = "The JUnit report is invalid or incomplete; see the log tail."
+                  print(f"::warning::{note}")
+              else:
+                  failed = [
+                      f"{test.attrib['classname']} {test.attrib['name']}"
+                      for test in results.iter("testcase")
+                      if test.find("failure") is not None or test.find("error") is not None
+                  ]
+                  failed_count = str(len(failed))
+                  if not failed:
+                      note = "No failing tests were reported; see the log tail for other job failures."
+          else:
+              note = "No JUnit report was produced; setup, the build, or the test run may not have completed."
+
+          body = (
+              f"# Miri Failure: `{package}`\n\n"
+              f"- **Date:** {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S UTC}\n"
+              f"- **Command:** `{command}`\n"
+              f"- **Miri flags:** `{os.environ['MIRIFLAGS'].strip()}`\n"
+              f"- **Branch:** `{os.environ['GITHUB_REF_NAME']}`\n"
+              f"- **Commit:** [{sha}]({server}/{repository}/commit/{sha})\n"
+              f"- **Logs:** [run attempt {attempt}]({run_url})\n"
+              f"- **Failed Tests:** {failed_count}\n\n"
+          )
+          if failed:
+              failures = "\n".join(failed)
+              if len(failures) > 10000:
+                  failures = failures[:10000] + "\n... (truncated; see the full JUnit artifact)"
+              body += f"## Failed Tests\n\n```text\n{failures}\n```\n\n"
+          else:
+              body += f"{note}\n\n"
+
+          log = Path("miri.log")
+          tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]) if log.is_file() else "No test log was produced."
+          footer = "\n```\n\n</details>\n"
+          body += "<details>\n<summary>Log tail</summary>\n\n```text\n"
+          # Keep the entire body below GitHub's 65,536-character limit.
+          budget = max(0, min(50000, 65000 - len(body) - len(footer)))
+          body += (tail[-budget:] if budget else "") + footer
+          Path("issue_description.md").write_text(body, encoding="utf-8")
+          PY
+
+          issue_title="Nightly Miri failed: $PACKAGE $TEST_ARGS"
+          existing_issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "\"$issue_title\" in:title" --limit 100 --json number,title \
+            | jq -r --arg title "$issue_title" 'map(select(.title == $title)) | .[0].number // empty')
+          if [ -n "$existing_issue" ]; then
+            gh issue edit "$existing_issue" --repo "$GITHUB_REPOSITORY" --body-file issue_description.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$issue_title" --body-file issue_description.md
+          fi
+
+      - name: Upload Miri Results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: miri-${{ inputs.package }}
+          path: |
+            miri.log
+            ${{ env.JUNIT_REPORT }}
